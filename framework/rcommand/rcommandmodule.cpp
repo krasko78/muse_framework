@@ -19,11 +19,15 @@
 
 #include "rcommandmodule.h"
 
-#include "interactive/iinteractiveuriregister.h"
-
 #include "internal/commandsregister.h"
 #include "internal/commandsstate.h"
 #include "internal/commanddispatcher.h"
+#include "internal/compatactionsmapping.h"
+
+#include "muse_framework_config.h"
+#ifdef MUSE_MODULE_RCOMMAND_UI
+#include "interactive/iinteractiveuriregister.h"
+#endif
 
 using namespace muse;
 using namespace muse::rcommand;
@@ -38,14 +42,17 @@ std::string RCommandModule::moduleName() const
 void RCommandModule::registerExports()
 {
     globalIoc()->registerExport<ICommandsRegister>(mname, new CommandsRegister());
+    globalIoc()->registerExport<ICompatActionsMapping>(mname, new CompatActionsMapping());
 }
 
 void RCommandModule::resolveImports()
 {
+#ifdef MUSE_MODULE_RCOMMAND_UI
     auto ir = globalIoc()->resolve<muse::interactive::IInteractiveUriRegister>(mname);
     if (ir) {
         ir->registerQmlUri(Uri("muse://diagnostics/rcommand/list"), "Muse.RCommand", "CommandListDialog");
     }
+#endif
 }
 
 modularity::IContextSetup* RCommandModule::newContext(const muse::modularity::ContextPtr& ctx) const
@@ -56,5 +63,5 @@ modularity::IContextSetup* RCommandModule::newContext(const muse::modularity::Co
 void RCommandContext::registerExports()
 {
     ioc()->registerExport<ICommandsState>(mname, new CommandsState());
-    ioc()->registerExport<ICommandDispatcher>(mname, new CommandDispatcher());
+    ioc()->registerExport<ICommandDispatcher>(mname, new CommandDispatcher(iocContext()));
 }

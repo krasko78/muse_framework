@@ -63,9 +63,16 @@ class PolylinePlot : public QQuickPaintedItem
     Q_PROPERTY(bool isSnapEnabled READ isSnapEnabled WRITE setIsSnapEnabled NOTIFY isSnapEnabledChanged)
     Q_PROPERTY(qreal snapThresholdPx READ snapThresholdPx WRITE setSnapThresholdPx NOTIFY snapThresholdPxChanged)
 
+    Q_PROPERTY(bool doubleClickDeleteEnabled READ doubleClickDeleteEnabled
+               WRITE setDoubleClickDeleteEnabled NOTIFY doubleClickDeleteEnabledChanged)
+
     Q_PROPERTY(QVector<QPointF> points READ points WRITE setPoints NOTIFY pointsChanged)
     // indices in the colorsUnderLine vector relate to the lines between points (not the points themselves)
     Q_PROPERTY(QVector<QColor> colorsUnderLine READ colorsUnderLine WRITE setColorsUnderLine NOTIFY colorsUnderLineChanged)
+
+    // optional left/rightEdgeValues represent the line's y values (same units as the points) at the edges of the x range
+    Q_PROPERTY(qreal leftEdgeValue READ leftEdgeValue WRITE setLeftEdgeValue RESET resetLeftEdgeValue NOTIFY leftEdgeValueChanged)
+    Q_PROPERTY(qreal rightEdgeValue READ rightEdgeValue WRITE setRightEdgeValue RESET resetRightEdgeValue NOTIFY rightEdgeValueChanged)
 
     Q_PROPERTY(qreal defaultValue READ defaultValue WRITE setDefaultValue NOTIFY defaultValueChanged)
 
@@ -94,6 +101,13 @@ public:
     explicit PolylinePlot(QQuickItem* parent = nullptr);
 
     Q_INVOKABLE void cancelEdit();
+
+    Q_INVOKABLE bool hasSelectedPoints() const;
+    Q_INVOKABLE QVector<int> selectedPointsIndices() const; //! NOTE: sorted
+    Q_INVOKABLE void setSelectedPointsIndices(const QVector<int>& indices);
+    Q_INVOKABLE void clearSelectedPoints();
+
+    Q_INVOKABLE int pointIndexAtPx(const QPointF& px) const;
 
     PolylinePointStyle* standardPointStyle();
     PolylinePointStyle* ghostPointStyle();
@@ -126,11 +140,22 @@ public:
     qreal snapThresholdPx() const;
     void setSnapThresholdPx(qreal);
 
+    bool doubleClickDeleteEnabled() const;
+    void setDoubleClickDeleteEnabled(bool);
+
     QVector<QPointF> points() const;
     void setPoints(const QVector<QPointF>&);
 
     QVector<QColor> colorsUnderLine() const;
     void setColorsUnderLine(const QVector<QColor>&);
+
+    qreal leftEdgeValue() const;
+    void setLeftEdgeValue(qreal);
+    void resetLeftEdgeValue();
+
+    qreal rightEdgeValue() const;
+    void setRightEdgeValue(qreal);
+    void resetRightEdgeValue();
 
     qreal defaultValue() const;
     void setDefaultValue(qreal v);
@@ -167,6 +192,7 @@ public:
 signals:
     void ghostPointsEnabledChanged();
     void selectedPointsEnabledChanged();
+    void selectedPointsChanged();
 
     void lineColorChanged();
     void lineWidthChanged();
@@ -176,6 +202,8 @@ signals:
     void hitRadiusChanged();
     void isSnapEnabledChanged();
     void snapThresholdPxChanged();
+
+    void doubleClickDeleteEnabledChanged();
 
     void pointAdded(qreal x, qreal y, bool completed);
     void pointMoved(int index, qreal x, qreal y, bool completed);
@@ -196,6 +224,9 @@ signals:
 
     void colorsUnderLineChanged();
 
+    void leftEdgeValueChanged();
+    void rightEdgeValueChanged();
+
     void activePointChanged();
 
 protected:
@@ -210,10 +241,10 @@ private:
     QVector<QPointF> polylinePx() const;
     bool isNearLinePx(const QPointF& px) const;
     GhostPoint ghostPointToPolylinePx(const QPointF& px) const;
-    int pointIndexAtPx(const QPointF& px) const;
 
     void updateCursor();
     void resetGestureState();
+    void updateSelectedPointsIndices(std::unordered_set<int> indices);
 
     qreal clamp01(qreal v) const;
     QPointF clamp01(const QPointF& p) const;
@@ -256,6 +287,8 @@ private:
     bool m_isSnapEnabled = true;
     qreal m_snapThresholdPx = 7.0;
 
+    bool m_doubleClickDeleteEnabled = true;
+
     QVector<QPointF> m_points;          // domain points as provided from model
     QVector<QPointF> m_pointsNVisible;  // normalized points [0..1], cropped to frame boundaries (used for drawing only)
 
@@ -263,6 +296,9 @@ private:
     QVector<int> m_visibleToDomainIndex;
 
     QVector<QColor> m_colorsUnderLine;
+
+    std::optional<qreal> m_leftEdgeValue;
+    std::optional<qreal> m_rightEdgeValue;
 
     qreal m_defaultValue = 1.0;
 

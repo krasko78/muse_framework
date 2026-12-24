@@ -200,31 +200,33 @@ void ShortcutsModel::setSelection(const QItemSelection& selection)
 
 void ShortcutsModel::importShortcutsFromFile()
 {
-    io::path_t path = interactive()->selectOpeningFileSync(
+    interactive()->selectOpeningFile(
         muse::trc("shortcuts", "Import shortcuts"),
         globalConfiguration()->homePath(),
-        shortcutsFileFilter());
-
-    if (!path.empty()) {
-        commandShortcutsRegister()->importFromFile(path);
-    }
+        shortcutsFileFilter())
+    .onResolve(this, [this](const io::path_t& path) {
+        if (!path.empty()) {
+            commandShortcutsRegister()->importFromFile(path);
+        }
+    });
 }
 
 void ShortcutsModel::exportShortcutsToFile()
 {
-    io::path_t path = interactive()->selectSavingFileSync(
+    interactive()->selectSavingFile(
         muse::trc("shortcuts", "Export shortcuts"),
         globalConfiguration()->homePath(),
-        shortcutsFileFilter());
+        shortcutsFileFilter())
+    .onResolve(this, [this](const io::path_t& path) {
+        if (path.empty()) {
+            return;
+        }
 
-    if (path.empty()) {
-        return;
-    }
-
-    Ret ret = commandShortcutsRegister()->exportToFile(path);
-    if (!ret) {
-        LOGE() << ret.toString();
-    }
+        Ret ret = commandShortcutsRegister()->exportToFile(path);
+        if (!ret) {
+            LOGE() << ret.toString();
+        }
+    });
 }
 
 void ShortcutsModel::applySequenceToCurrentShortcut(const QString& newSequence, int conflictShortcutIndex)
@@ -453,7 +455,7 @@ QVariant ShortcutsModel::shortcutToObject(const Item& item) const
 {
     QVariantMap obj;
     obj["title"] = item.title;
-    obj["sequence"] = item.sequence;
+    obj["sequence"] = QString::fromStdString(item.shortcut.sequencesAsString());
     obj["scope"] = QString::fromStdString(item.shortcut.scope);
     obj["autoRepeat"] = item.shortcut.autoRepeat;
 

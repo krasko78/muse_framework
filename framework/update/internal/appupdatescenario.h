@@ -43,9 +43,10 @@ class AppUpdateScenario : public IAppUpdateScenario, public Contextable, public 
     GlobalInject<IUpdateConfiguration> configuration;
     GlobalInject<network::INetworkInformation> networkInformation;
     GlobalInject<toast::IToastService> toastService;
+    GlobalInject<IAppUpdateService> service;
+
     ContextInject<IInteractive> interactive = { this };
     ContextInject<rcommand::ICommandDispatcher> commandDispatcher = { this };
-    ContextInject<IAppUpdateService> service = { this };
 
 public:
     AppUpdateScenario(const modularity::ContextPtr& iocCtx)
@@ -74,6 +75,7 @@ private:
     void downloadUpdateInBackground();
 
     muse::async::Promise<Ret> downloadRelease(bool confirmRestart = true);
+    muse::async::Promise<Ret> completeInstall(bool confirmRestart);
     muse::async::Promise<Ret> askToCloseAppAndCompleteInstall();
     void closeAppAndCompleteInstall();
 

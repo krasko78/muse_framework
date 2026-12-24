@@ -38,7 +38,7 @@ declare_muse_module_opt(ACCESSIBILITY ON)
 option(MUSE_MODULE_ACCESSIBILITY_TRACE "Enable accessibility logging" OFF)
 
 declare_muse_module_opt(ACTIONS ON)
-option(MUSE_MODULE_ACTIONS_SUPPORT "Enable actions support" ON)
+option(MUSE_MODULE_ACTIONS_SUPPORT "Enable actions support" OFF)
 
 declare_muse_module_opt(AUDIO ON)
 option(MUSE_MODULE_AUDIO_JACK "Enable jack support" OFF)
@@ -73,7 +73,6 @@ set(MUSE_MODULE_DIAGNOSTICS_CRASHPAD_HANDLER_PATH "" CACHE FILEPATH "Path to cus
 set(MUSE_MODULE_DIAGNOSTICS_CRASHREPORT_URL "" CACHE STRING "URL where to send crash reports")
 
 declare_muse_module_opt(DOCKWINDOW ON)
-option(MUSE_MODULE_DOCKWINDOW_KDDOCKWIDGETS_V2 "Use KDDockWidgets v2" OFF)
 
 declare_muse_module_opt(DRAW ON)
 option(MUSE_MODULE_DRAW_TRACE "Trace draw objects" OFF)
@@ -84,6 +83,7 @@ option(MUSE_MODULE_DRAW_USE_FONTFACE_FT "Use FreeType font face backend" ON)
 option(MUSE_MODULE_DRAW_USE_FONTFACE_XT "Use XT font face backend" OFF)
 
 declare_muse_module_opt(EXTENSIONS ON)
+option(MUSE_MODULE_EXTENSIONS_LEGACY_MIGRATION "Migrate extensions config from the legacy config.json" ON)
 
 declare_muse_module_opt(GLOBAL ON)
 option(MUSE_MODULE_GLOBAL_LOGGER_DEBUGLEVEL "Enable logging debug level" ON)
@@ -97,6 +97,7 @@ declare_muse_module_opt(LEARN ON)
 declare_muse_module_opt(MEDIA ON)
 declare_muse_module_opt(MIDI ON)
 declare_muse_module_opt(MIDIREMOTE ON)
+option(MUSE_MODULE_MIDIREMOTE_LEGACY_MIGRATION "Migrate MIDI mappings from the legacy midi_mappings.xml" ON)
 declare_muse_module_opt(MPE ON)
 
 declare_muse_module_opt(MULTIWINDOWS ON)
@@ -109,10 +110,12 @@ declare_muse_module_opt(NETWORK ON)
 option(MUSE_MODULE_NETWORK_WEBSOCKET "Enable websocket support" OFF)
 
 declare_muse_module_opt(RCOMMAND ON)
+option(MUSE_MODULE_RCOMMAND_UI "Enable UI components for rcommand" ON)
+option(MUSE_MODULE_RCOMMAND_HANDLER_AUTOUNBLOCK "Use auto unblock for rcommand handler" ON)
 declare_muse_module_opt(RCONTROL ON)
 
 declare_muse_module_opt(SHORTCUTS ON)
-option(MUSE_MODULE_SHORTCUTS_V2 "Use shortcuts v2" OFF)
+option(MUSE_MODULE_SHORTCUTS_LEGACY_MIGRATION "Migrate shortcuts from the legacy shortcuts.xml" ON)
 
 declare_muse_module_opt(TESTFLOW ON)
 declare_muse_module_opt(TOAST ON)

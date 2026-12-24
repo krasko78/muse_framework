@@ -22,8 +22,13 @@
 
 #pragma once
 
+#ifndef NO_QT_SUPPORT
 #include <QObject>
 #include <QMetaEnum>
+#else
+#define Q_NAMESPACE
+#define Q_ENUM_NS(x)
+#endif
 
 #ifdef WARNING
 #undef WARNING
@@ -47,8 +52,7 @@ namespace muse::ui {
  * @brief The IconCode class simplifies access to the icons from the icon font
  *
  * @details Each enum value is a UTF-16-like address of the icon in the icon font.
- *          The current icon-font (MusescoreIcon.ttf) is located in the 'MuseScore/fonts/mscore' folder,
- *          The most actual version can be found by this persistent URL: @link https://www.dropbox.com/s/srfpt78uy7aazz1/MusescoreIcon.ttf?dl=0
+ *          The current icon-font (MusescoreIcon.ttf) is located in 'framework/ui/data/'
  */
 
 namespace IconCode {
@@ -557,16 +561,49 @@ enum class Code : char16_t {
     ERROR_FILLED = 0xF4C6,
     WARNING_FILLED = 0xF4C8,
 
+    ARROW_TURN_DOWN = 0xF4C9,
+    ARROW_TURN_UP = 0xF4CA,
+
     INFO_FILLED = 0xF4CC,
 
-    FADE_HANDLE_IN = 0xF4CD,
-    FADE_HANDLE_OUT = 0xF4CE,
+    TRACKS_COLLAPSE = 0xF4CD,
+    TRACKS_FIT_HEIGHT = 0xF4CE,
+    TRACKS_EXPAND = 0xF4CF,
+    FADE_HANDLE_IN = 0xF4D0,
+    FADE_HANDLE_OUT = 0xF4D1,
+
+    MINIMAL_UI = 0xF4D2,
+    MINIMAL_UI_CLEF = 0xF4D3,
+    MINIMAL_UI_TIME_SIGNATURE = 0xF4D4,
+    MINIMAL_UI_TEMPO = 0xF4D5,
+    MINIMAL_UI_DYNAMICS = 0xF4D6,
+    MINIMAL_UI_TEXT = 0xF4D7,
+    MINIMAL_UI_KEYBOARD = 0xF4D8,
+    MINIMAL_UI_REPEATS = 0xF4D9,
+    MINIMAL_UI_ORNAMENTS = 0xF4DA,
+    MINIMAL_UI_GRACE_NOTES = 0xF4DB,
+    MINIMAL_UI_BREATHS_PAUSES = 0xF4DC,
+    MINIMAL_UI_NOTEHEADS = 0xF4DD,
+    MINIMAL_UI_ARPEGGIOS = 0xF4DE,
+    MINIMAL_UI_TREMOLOS = 0xF4DF,
+    MINIMAL_UI_HARP = 0xF4E0,
+    MINIMAL_UI_GUITAR = 0xF4E1,
+    MINIMAL_UI_FINGERINGS = 0xF4E2,
+    MINIMAL_UI_ACCORDION = 0xF4E3,
+    MINIMAL_UI_BAGPIPE = 0xF4E4,
+
+    SQUARE = 0xF4E5,
+
+    STAVE_SHARING_RESET = 0xF4E6,
+    STAVE_SHARING_SETTINGS = 0xF4E7,
+    STAVE_SHARING_ERROR = 0xF4E8,
 
     NONE = 0xFFFF
 };
 
 Q_ENUM_NS(Code)
 
+#ifndef NO_QT_SUPPORT
 inline Code fromString(const char* key)
 {
     bool ok = false;
@@ -574,10 +611,15 @@ inline Code fromString(const char* key)
     int val = me.keyToValue(key, &ok);
     return ok ? static_cast<Code>(val) : Code::NONE;
 }
+
+#endif
 }
 
+#ifndef NO_QT_SUPPORT
 inline QChar iconCodeToChar(IconCode::Code code)
 {
     return QChar(static_cast<char16_t>(code));
 }
+
+#endif
 }

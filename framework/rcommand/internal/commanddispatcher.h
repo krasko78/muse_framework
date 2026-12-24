@@ -22,14 +22,17 @@
 
 #include "global/modularity/ioc.h"
 #include "../icommandsregister.h"
+#include "../icommandsstate.h"
 
 namespace muse::rcommand {
-class CommandDispatcher : public ICommandDispatcher
+class CommandDispatcher : public ICommandDispatcher, public Contextable
 {
     GlobalInject<ICommandsRegister> commandsRegister;
+    ContextInject<ICommandsState> commandsState = { this };
 
 public:
-    CommandDispatcher() = default;
+    CommandDispatcher(const modularity::ContextPtr& context)
+        : Contextable(context) {}
     ~CommandDispatcher() override;
 
     async::Promise<Response> dispatch(const Request& request, bool maybeRedirect = true) override;
@@ -52,11 +55,17 @@ private:
         Commandable* client = nullptr;
         CallBack callback = nullptr;
         AsyncCallBack asyncCallback = nullptr;
+
+        Client(Commandable* client, CallBack callback)
+            : client(client), callback(callback) {}
+
+        Client(Commandable* client, AsyncCallBack asyncCallback)
+            : client(client), asyncCallback(asyncCallback) {}
     };
 
-    void reg(Commandable* client, const Command& command, const Client& c);
+    void reg(Commandable* client, const Command& command, std::shared_ptr<Client> c);
 
-    std::map<Command, Client> m_clients;
+    std::map<Command, std::shared_ptr<Client> > m_clients;
     async::Channel<Command, bool* /*allow dispatch*/> m_preDispatch;
     async::Channel<Command> m_postDispatch;
     async::Channel<Command> m_notRegistered;

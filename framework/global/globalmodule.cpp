@@ -28,6 +28,7 @@
 
 #include "logger.h"
 #include "logremover.h"
+#include "filteredlogdest.h"
 #include "profiler.h"
 
 #include "internal/baseapplication.h"
@@ -35,10 +36,7 @@
 #include "internal/process.h"
 #include "internal/systeminfo.h"
 #include "internal/tickerprovider.h"
-
-#ifndef NO_QT_SUPPORT
-#include "internal/applicationeventcontroller.h"
-#endif
+#include "internal/maineventloop.h"
 
 #include "runtime.h"
 #include "async/processevents.h"
@@ -87,6 +85,7 @@ std::string GlobalModule::moduleName() const
 
 void GlobalModule::registerExports()
 {
+    m_mainEventLoop = std::make_shared<MainEventLoop>();
     m_configuration = std::make_shared<GlobalConfiguration>();
     m_systemInfo = std::make_shared<SystemInfo>();
     m_tickerProvider = std::make_shared<TickerProvider>();
@@ -98,11 +97,6 @@ void GlobalModule::registerExports()
     globalIoc()->registerExport<ITickerProvider>(moduleName(), m_tickerProvider);
     globalIoc()->registerExport<api::IApiRegister>(moduleName(), new api::ApiRegister());
     globalIoc()->registerExport<api::IFileSystemApiRestriction>(moduleName(), new api::FileSystemApiRestriction());
-
-#ifndef NO_QT_SUPPORT
-    m_eventController = std::make_shared<ApplicationEventController>();
-    globalIoc()->registerExport<IApplicationEventController>(moduleName(), m_eventController);
-#endif
 
 #ifdef Q_OS_WASM
     globalIoc()->registerExport<IFileSystem>(moduleName(), new MemFileSystem());
@@ -146,7 +140,7 @@ void GlobalModule::onPreInit(const IApplication::RunMode& mode)
 
     //! Console
     if (mode == IApplication::RunMode::GuiApp || muse::runtime::isDebug()) {
-        logger->addDest(new ConsoleLogDest(LogLayout("${time} | ${type|5} | ${thread|15} | ${tag|15} | ${message}")));
+        logger->addDest(new FilteredLogDest(new ConsoleLogDest(LogLayout("${time} | ${type|5} | ${thread|15} | ${tag|15} | ${message}"))));
     }
 
     //! Log file
@@ -180,7 +174,7 @@ void GlobalModule::onPreInit(const IApplication::RunMode& mode)
     FileLogDest* logFile = new FileLogDest(logFilePath.toStdString(),
                                            LogLayout("${datetime} | ${type|5} | ${thread|15} | ${tag|15} | ${message}"));
 
-    logger->addDest(logFile);
+    logger->addDest(new FilteredLogDest(logFile));
     LOGI() << "log path: " << logFilePath;
 #endif // end of not MUSE_CONFIGURATION_IS_WEB
 
@@ -220,14 +214,13 @@ void GlobalModule::onPreInit(const IApplication::RunMode& mode)
     Profiler* profiler = Profiler::instance();
     profiler->setup(profOpt, new MyPrinter());
 
-    //! --- Setup Ticker ---
-    m_tickerProvider->start();
-
-    //! --- Setup Async ---
+    //! --- Setup Main Event Loop ---
     const std::thread::id thisThId = std::this_thread::get_id();
-    m_asyncTicker.start(1, [thisThId]() {
+    m_mainEventLoop->setCallback([this, thisThId]() {
+        m_tickerProvider->process();
         async::processMessages(thisThId);
-    }, Ticker::Mode::Repeat);
+    });
+    m_mainEventLoop->start();
 
     //! --- Diagnostics ---
 #ifdef MUSE_MODULE_DIAGNOSTICS
@@ -269,7 +262,7 @@ void GlobalModule::onInit(const IApplication::RunMode&)
 
 void GlobalModule::onDeinit()
 {
-    m_tickerProvider->stop();
+    m_mainEventLoop->stop();
     muse::async::terminate();
 
 #ifdef Q_OS_WIN

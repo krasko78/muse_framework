@@ -225,40 +225,11 @@ async::Promise<IInteractive::Result> Interactive::openStandardAsync(const std::s
     });
 }
 
-IInteractive::Result Interactive::openStandardSync(const std::string& type, const std::string& contentTitle,
-                                                   const Text& text,
-                                                   const ButtonDatas& buttons, int defBtn,
-                                                   const Options& options, const std::string& dialogTitle)
-{
-    UriQuery q = makeQuery(type, contentTitle, text, buttons, defBtn, options, dialogTitle);
-    RetVal<Val> rv = openSync(q);
-
-    if (rv.ret) {
-        return makeResult(rv.val);
-    } else {
-        return IInteractive::Result((int)IInteractive::Button::Cancel);
-    }
-}
-
-IInteractive::Result Interactive::questionSync(const std::string& contentTitle, const Text& text,
-                                               const ButtonDatas& buttons, int defBtn,
-                                               const Options& options, const std::string& dialogTitle)
-{
-    return openStandardSync("QUESTION", contentTitle, text, buttons, defBtn, options, dialogTitle);
-}
-
 async::Promise<IInteractive::Result> Interactive::question(const std::string& contentTitle, const Text& text,
                                                            const ButtonDatas& buttons, int defBtn,
                                                            const Options& options, const std::string& dialogTitle)
 {
     return openStandardAsync("QUESTION", contentTitle, text, buttons, defBtn, options, dialogTitle);
-}
-
-IInteractive::Result Interactive::infoSync(const std::string& contentTitle, const Text& text,
-                                           const ButtonDatas& buttons, int defBtn,
-                                           const Options& options, const std::string& dialogTitle)
-{
-    return openStandardSync("INFO", contentTitle, text, buttons, defBtn, options, dialogTitle);
 }
 
 async::Promise<IInteractive::Result> Interactive::info(const std::string& contentTitle, const Text& text,
@@ -268,25 +239,11 @@ async::Promise<IInteractive::Result> Interactive::info(const std::string& conten
     return openStandardAsync("INFO", contentTitle, text, buttons, defBtn, options, dialogTitle);
 }
 
-IInteractive::Result Interactive::warningSync(const std::string& contentTitle, const Text& text,
-                                              const ButtonDatas& buttons, int defBtn,
-                                              const Options& options, const std::string& dialogTitle)
-{
-    return openStandardSync("WARNING", contentTitle, text, buttons, defBtn, options, dialogTitle);
-}
-
 async::Promise<IInteractive::Result> Interactive::warning(const std::string& contentTitle, const Text& text,
                                                           const ButtonDatas& buttons, int defBtn,
                                                           const Options& options, const std::string& dialogTitle)
 {
     return openStandardAsync("WARNING", contentTitle, text, buttons, defBtn, options, dialogTitle);
-}
-
-IInteractive::Result Interactive::errorSync(const std::string& contentTitle, const Text& text,
-                                            const ButtonDatas& buttons, int defBtn,
-                                            const Options& options, const std::string& dialogTitle)
-{
-    return openStandardSync("ERROR", contentTitle, text, buttons, defBtn, options, dialogTitle);
 }
 
 async::Promise<IInteractive::Result> Interactive::error(const std::string& contentTitle, const Text& text,
@@ -355,39 +312,64 @@ static QString filterToString(const std::vector<std::string>& filter)
     return result.join(";;");
 }
 
+static io::path_t firstPath(const QStringList& paths)
+{
+    return paths.first();
+}
+
+static io::paths_t allPaths(const QStringList& paths)
+{
+    io::paths_t result;
+    result.reserve(paths.size());
+    for (const QString& path : paths) {
+        result.emplace_back(path);
+    }
+
+    return result;
+}
+
+template<typename T>
+static async::Promise<T> openFileDialog(QFileDialog* dlg, QWindow* parent, std::function<T(const QStringList&)> toResult)
+{
+    return async::make_promise<T>([dlg, parent, toResult](auto resolve, auto reject) {
+        QObject::connect(dlg, &QFileDialog::finished, [dlg, resolve, reject, toResult](int result) {
+            DEFER {
+                //! Must be called AFTER resolve/reject, as they may process posted events
+                dlg->deleteLater();
+            };
+
+            const QStringList paths = dlg->selectedFiles();
+
+            if (result != QDialog::Accepted || paths.isEmpty()) {
+                Ret ret = muse::make_ret(Ret::Code::Cancel);
+                (void)reject(ret.code(), ret.text());
+                return;
+            }
+
+            (void)resolve(toResult(paths));
+        });
+
+        //! NOTE Without a parent, the native dialog is blocked by an open modal window
+        dlg->winId();
+        dlg->windowHandle()->setTransientParent(parent);
+
+        dlg->open();
+
+        return async::Promise<T>::Result::unchecked();
+    }, async::PromiseType::AsyncByBody);
+}
+
 #endif
 
 async::Promise<io::path_t> Interactive::selectOpeningFile(const std::string& title, const io::path_t& dir,
                                                           const std::vector<std::string>& filter)
 {
 #ifndef Q_OS_LINUX
-    return async::make_promise<io::path_t>([title, dir, filter](auto resolve, auto reject) {
-        QFileDialog* dlg = new QFileDialog(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(filter));
+    QFileDialog* dlg = new QFileDialog(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(filter));
 
-        dlg->setFileMode(QFileDialog::ExistingFile);
+    dlg->setFileMode(QFileDialog::ExistingFile);
 
-        QObject::connect(dlg, &QFileDialog::finished, [dlg, resolve, reject](int result) {
-            DEFER {
-                //! Must be called AFTER resolve/reject, as they may process posted events
-                dlg->deleteLater();
-            };
-
-            QStringList files = dlg->selectedFiles();
-
-            if (result != QDialog::Accepted || files.isEmpty()) {
-                Ret ret = muse::make_ret(Ret::Code::Cancel);
-                (void)reject(ret.code(), ret.text());
-                return;
-            }
-
-            QString file = files.first();
-            (void)resolve(file);
-        });
-
-        dlg->open();
-
-        return async::Promise<io::path_t>::Result::unchecked();
-    }, async::PromiseType::AsyncByBody);
+    return openFileDialog<io::path_t>(dlg, topWindow(), firstPath);
 
 #else
 
@@ -407,58 +389,35 @@ async::Promise<io::path_t> Interactive::selectOpeningFile(const std::string& tit
 #endif
 }
 
-io::path_t Interactive::selectOpeningFileSync(const std::string& title, const io::path_t& dir, const std::vector<std::string>& filter,
-                                              const int options)
+async::Promise<io::paths_t> Interactive::selectOpeningFiles(const std::string& title, const io::path_t& dir,
+                                                            const std::vector<std::string>& filter)
 {
 #ifndef Q_OS_LINUX
-    const QFileDialog::Options qoptions = QFileDialog::Options::fromInt(options);
-    QString result = QFileDialog::getOpenFileName(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(
-                                                      filter), nullptr, qoptions);
-    return result;
+    QFileDialog* dlg = new QFileDialog(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(filter));
+
+    dlg->setFileMode(QFileDialog::ExistingFiles);
+
+    return openFileDialog<io::paths_t>(dlg, topWindow(), allPaths);
+
 #else
-    UriQuery q = makeSelectFileQuery(FileDialogMode::OpenFile, title, dir, filter, options);
 
-    RetVal<Val> rv = openSync(q);
-    if (!rv.ret) {
-        return io::path_t();
-    }
+    UriQuery q = makeSelectFileQuery(FileDialogMode::OpenFiles, title, dir, filter);
 
-    return QUrl::fromUserInput(rv.val.toQString()).toLocalFile();
-#endif
-}
+    async::Promise<Val> promise = openAsync(q);
 
-io::paths_t Interactive::selectOpeningFilesSync(const std::string& title, const io::path_t& dir, const std::vector<std::string>& filter,
-                                                const int options)
-{
-#ifndef Q_OS_LINUX
-    const QFileDialog::Options qoptions = QFileDialog::Options::fromInt(options);
-    const QStringList result = QFileDialog::getOpenFileNames(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(
-                                                                 filter), nullptr, qoptions);
-
-    io::paths_t paths;
-    paths.reserve(result.size());
-    for (const QString& path : result) {
-        paths.emplace_back(path);
-    }
-
-    return paths;
-#else
-    UriQuery q = makeSelectFileQuery(FileDialogMode::OpenFiles, title, dir, filter, options);
-
-    RetVal<Val> rv = openSync(q);
-    if (!rv.ret) {
-        return io::paths_t();
-    }
-
-    ValList urls = rv.val.toList();
-
-    io::paths_t paths;
-    paths.reserve(urls.size());
-    for (const Val& url : urls) {
-        paths.emplace_back(QUrl::fromUserInput(url.toQString()).toLocalFile());
-    }
-
-    return paths;
+    return async::make_promise<io::paths_t>([promise, this](auto resolve, auto reject) {
+        async::Promise<Val> mut = promise;
+        mut.onResolve(this, [resolve](const Val& val) {
+            io::paths_t paths;
+            for (const Val& url : val.toList()) {
+                paths.emplace_back(QUrl::fromUserInput(url.toQString()).toLocalFile());
+            }
+            (void)resolve(paths);
+        }).onReject(this, [reject](int code, const std::string& err) {
+            (void)reject(code, err);
+        });
+        return async::Promise<io::paths_t>::Result::unchecked();
+    }, async::PromiseType::AsyncByBody);
 #endif
 }
 
@@ -466,35 +425,13 @@ async::Promise<io::path_t> Interactive::selectSavingFile(const std::string& titl
                                                          const std::vector<std::string>& filter, bool confirmOverwrite)
 {
 #ifndef Q_OS_LINUX
-    return async::make_promise<io::path_t>([title, dir, filter, confirmOverwrite](auto resolve, auto reject) {
-        QFileDialog* dlg = new QFileDialog(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(filter));
+    QFileDialog* dlg = new QFileDialog(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(filter));
 
-        dlg->setAcceptMode(QFileDialog::AcceptSave);
-        dlg->setFileMode(QFileDialog::AnyFile);
-        dlg->setOption(QFileDialog::DontConfirmOverwrite, !confirmOverwrite);
+    dlg->setAcceptMode(QFileDialog::AcceptSave);
+    dlg->setFileMode(QFileDialog::AnyFile);
+    dlg->setOption(QFileDialog::DontConfirmOverwrite, !confirmOverwrite);
 
-        QObject::connect(dlg, &QFileDialog::finished, [dlg, resolve, reject](int result) {
-            DEFER {
-                //! Must be called AFTER resolve/reject, as they may process posted events
-                dlg->deleteLater();
-            };
-
-            QStringList files = dlg->selectedFiles();
-
-            if (result != QDialog::Accepted || files.isEmpty()) {
-                Ret ret = muse::make_ret(Ret::Code::Cancel);
-                (void)reject(ret.code(), ret.text());
-                return;
-            }
-
-            QString file = files.first();
-            (void)resolve(file);
-        });
-
-        dlg->open();
-
-        return async::Promise<io::path_t>::Result::unchecked();
-    });
+    return openFileDialog<io::path_t>(dlg, topWindow(), firstPath);
 
 #else
 
@@ -515,62 +452,55 @@ async::Promise<io::path_t> Interactive::selectSavingFile(const std::string& titl
 #endif
 }
 
-io::path_t Interactive::selectSavingFileSync(const std::string& title, const io::path_t& dir, const std::vector<std::string>& filter,
-                                             bool confirmOverwrite)
+async::Promise<io::path_t> Interactive::selectDirectory(const std::string& title, const io::path_t& dir)
 {
 #ifndef Q_OS_LINUX
-    QFileDialog::Options options;
-    options.setFlag(QFileDialog::DontConfirmOverwrite, !confirmOverwrite);
-    QString result = QFileDialog::getSaveFileName(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(
-                                                      filter), nullptr, options);
-    return result;
-#else
+    QFileDialog* dlg = new QFileDialog(nullptr, QString::fromStdString(title), dir.toQString());
 
-    UriQuery q
-        = makeSelectFileQuery(FileDialogMode::SaveFile, title, dir, filter, !confirmOverwrite ? QFileDialog::DontConfirmOverwrite : 0);
+    dlg->setFileMode(QFileDialog::Directory);
+    dlg->setOption(QFileDialog::ShowDirsOnly);
 
-    RetVal<Val> rv = openSync(q);
-    if (!rv.ret) {
-        return io::path_t();
-    }
+    return openFileDialog<io::path_t>(dlg, topWindow(), firstPath);
 
-    return QUrl::fromUserInput(rv.val.toQString()).toLocalFile();
-#endif
-}
-
-io::path_t Interactive::selectDirectory(const std::string& title, const io::path_t& dir)
-{
-#ifndef Q_OS_LINUX
-    QString result = QFileDialog::getExistingDirectory(nullptr, QString::fromStdString(title), dir.toQString());
-    return result;
 #else
 
     UriQuery q("muse://interactive/selectdir");
     q.set("title", title);
     q.set("folder", QUrl::fromLocalFile(dir.toQString()).toLocalFile().toStdString());
 
-    RetVal<Val> rv = openSync(q);
-    if (!rv.ret) {
-        return io::path_t();
-    }
+    async::Promise<Val> promise = openAsync(q);
 
-    return QUrl::fromUserInput(rv.val.toQString()).toLocalFile();
+    return async::make_promise<io::path_t>([promise, this](auto resolve, auto reject) {
+        async::Promise<Val> mut = promise;
+        mut.onResolve(this, [resolve](const Val& val) {
+            (void)resolve(QUrl::fromUserInput(val.toQString()).toLocalFile());
+        }).onReject(this, [reject](int code, const std::string& err) {
+            (void)reject(code, err);
+        });
+        return async::Promise<io::path_t>::Result::unchecked();
+    }, async::PromiseType::AsyncByBody);
 #endif
 }
 
-io::paths_t Interactive::selectMultipleDirectories(const std::string& title, const io::path_t& dir, const io::paths_t& selectedDirectories)
+async::Promise<io::paths_t> Interactive::selectMultipleDirectories(const std::string& title, const io::path_t& dir,
+                                                                   const io::paths_t& selectedDirectories)
 {
     UriQuery q("muse://interactive/selectmultipledirectories");
     q.set("title", title)
     .set("selectedDirectories", io::pathsToString(selectedDirectories))
     .set("startDir", dir.toStdString());
 
-    RetVal<Val> result = openSync(q);
-    if (!result.ret) {
-        return selectedDirectories;
-    }
+    async::Promise<Val> promise = openAsync(q);
 
-    return io::pathsFromString(result.val.toString());
+    return async::make_promise<io::paths_t>([promise, this](auto resolve, auto reject) {
+        async::Promise<Val> mut = promise;
+        mut.onResolve(this, [resolve](const Val& val) {
+            (void)resolve(io::pathsFromString(val.toString()));
+        }).onReject(this, [reject](int code, const std::string& err) {
+            (void)reject(code, err);
+        });
+        return async::Promise<io::paths_t>::Result::unchecked();
+    }, async::PromiseType::AsyncByBody);
 }
 
 static std::vector<QColor> getCustomColors()
@@ -609,11 +539,7 @@ async::Promise<Color> Interactive::selectColor(const Color& color, const std::st
 
     return async::make_promise<Color>([this, color, title, allowAlpha](auto resolve, auto reject) {
         //! FIX https://github.com/musescore/MuseScore/issues/23208
-#ifdef MUSE_MODULE_SHORTCUTS_V2
         shortcutsController()->setActive(false);
-#else
-        shortcutsRegister()->setActive(false);
-#endif
 
         QColorDialog* dlg = new QColorDialog();
         if (!title.empty()) {
@@ -639,11 +565,7 @@ async::Promise<Color> Interactive::selectColor(const Color& color, const std::st
             uiConfiguration()->setColorDialogCustomColors(getCustomColors());
 
             m_isSelectColorOpened = false;
-#ifdef MUSE_MODULE_SHORTCUTS_V2
             shortcutsController()->setActive(true);
-#else
-            shortcutsRegister()->setActive(true);
-#endif
 
             if (result != QDialog::Accepted) {
                 Ret ret = muse::make_ret(Ret::Code::Cancel);
@@ -666,62 +588,6 @@ bool Interactive::isSelectColorOpened() const
     return m_isSelectColorOpened;
 }
 
-RetVal<Val> Interactive::openSync(const UriQuery& q)
-{
-#ifndef MUSE_MODULE_INTERACTIVE_SYNC_SUPPORTED
-    NOT_SUPPORTED;
-    std::abort();
-    {
-        RetVal<Val> rv;
-        rv.ret = muse::make_ret(Ret::Code::NotSupported);
-        return rv;
-    }
-#endif
-
-    RetVal<Val> rv;
-    QEventLoop loop;
-    bool finished = false;
-    Promise<Val>::Resolve resolve;
-    Promise<Val>::Reject reject;
-    Promise<Val> promise = async::make_promise<Val>([&resolve, &reject](auto res, auto rej) {
-        resolve = res;
-        reject = rej;
-        return Promise<Val>::Result::unchecked();
-    }, PromiseType::AsyncByBody);
-
-    promise.onResolve(this, [&rv, &loop, &finished](const Val& val) {
-        rv = RetVal<Val>::make_ok(val);
-        finished = true;
-        loop.quit();
-    });
-
-    promise.onReject(this, [&rv, &loop, &finished](int code, const std::string& err) {
-        LOGE() << code << " " << err;
-        rv.ret = make_ret(code, err);
-        finished = true;
-        loop.quit();
-    });
-
-    auto func = openFunc(q);
-    func(resolve, reject);
-
-    ContainerMeta openMeta = uriRegister()->meta(q.uri());
-    if (openMeta.type == ContainerMeta::PrimaryPage) {
-        LOGW() << "Primary pages should not open in synchronous mode, please fix this.";
-        return rv;
-    }
-
-    //! NOTE: The dialog may have finished synchronously while opening (e.g. it
-    //! closed itself on load); quit() before exec() is lost, so don't enter the loop.
-    if (finished) {
-        return rv;
-    }
-
-    loop.exec();
-
-    return rv;
-}
-
 async::Promise<Val> Interactive::open(const UriQuery& uri)
 {
     return openAsync(uri);
@@ -729,12 +595,41 @@ async::Promise<Val> Interactive::open(const UriQuery& uri)
 
 Promise<Val> Interactive::openAsync(const UriQuery& q)
 {
-    return async::make_promise<Val>(openFunc(q), PromiseType::AsyncByBody);
+    return doOpenAsync(openFunc(q));
 }
 
 async::Promise<Val> Interactive::openAsync(const Uri& uri, const QVariantMap& params)
 {
-    return async::make_promise<Val>(openFunc(UriQuery(uri), params), PromiseType::AsyncByBody);
+    return doOpenAsync(openFunc(UriQuery(uri), params));
+}
+
+Promise<Val> Interactive::doOpenAsync(const Promise<Val>::BodyResolveReject& open)
+{
+    return async::make_promise<Val>([this, open](auto resolve, auto reject) {
+        //! NOTE The opening may fail synchronously, before the caller subscribes to the returned promise,
+        //! so the handlers are attached before it starts, and the failure is reported later
+        Promise<Val>::Resolve openResolve;
+        Promise<Val>::Reject openReject;
+        Promise<Val> opening = async::make_promise<Val>([&openResolve, &openReject](auto res, auto rej) {
+            openResolve = res;
+            openReject = rej;
+            return Promise<Val>::Result::unchecked();
+        }, PromiseType::AsyncByBody);
+
+        opening.onResolve(this, [resolve](const Val& val) {
+            (void)resolve(val);
+        });
+
+        opening.onReject(this, [this, reject](int code, const std::string& msg) {
+            Async::call(this, [reject, code, msg]() {
+                (void)reject(code, msg);
+            });
+        });
+
+        open(openResolve, openReject);
+
+        return Promise<Val>::Result::unchecked();
+    }, PromiseType::AsyncByBody);
 }
 
 Promise<Val>::BodyResolveReject Interactive::openFunc(const UriQuery& q)
@@ -841,7 +736,7 @@ void Interactive::raise(const UriQuery& uri)
         ContainerMeta openMeta = uriRegister()->meta(objectInfo.query.uri());
         switch (openMeta.type) {
         case ContainerMeta::QWidgetDialog: {
-            if (auto window = dynamic_cast<QWidget*>(objectInfo.window)) {
+            if (auto window = qobject_cast<QWidget*>(objectInfo.window)) {
                 window->raise();
                 window->activateWindow();
             }
@@ -874,23 +769,9 @@ Promise<Ret> Interactive::close(const Uri& uri)
     return closeObjects(objs);
 }
 
-Ret Interactive::closeSync(const UriQuery& uri)
-{
-    std::vector<ObjectInfo> objs = collectOpenObjects([&uri](const ObjectInfo& obj) {
-        return obj.query == uri;
-    });
-
-    return closeObjectsSync(objs);
-}
-
 Promise<Ret> Interactive::closeAllDialogs()
 {
     return closeObjects(openDialogs());
-}
-
-Ret Interactive::closeAllDialogsSync()
-{
-    return closeObjectsSync(openDialogs());
 }
 
 std::vector<Interactive::ObjectInfo> Interactive::openDialogs() const
@@ -938,7 +819,7 @@ Promise<Ret> Interactive::closeObjects(const std::vector<ObjectInfo>& objs)
             ContainerMeta meta = uriRegister()->meta(obj.query.uri());
             switch (meta.type) {
                 case ContainerMeta::QWidgetDialog: {
-                    if (auto window = dynamic_cast<QWidget*>(obj.window)) {
+                    if (auto window = qobject_cast<QWidget*>(obj.window)) {
                         ok = window->close();
                     } else {
                         ok = false;
@@ -1185,10 +1066,16 @@ RetVal<Interactive::OpenData> Interactive::openWidgetDialog(const Uri& uri, cons
             return;
         }
 
-        async::Async::call(this, [this, objectId, dialog]() {
-            QQmlEngine::setObjectOwnership(dialog, QQmlEngine::CppOwnership);
-            QQmlEngine::setObjectOwnership(dialog->windowHandle(), QQmlEngine::CppOwnership);
-            onOpen(ContainerMeta::QWidgetDialog, objectId, dialog->window());
+        const QPointer<ui::WidgetDialog> shownDialog(dialog);
+        async::Async::call(this, [this, objectId, shownDialog]() {
+            // A second show event may come before this runs, or the dialog may be gone
+            if (!shownDialog || isOpened(objectId).val) {
+                return;
+            }
+
+            QQmlEngine::setObjectOwnership(shownDialog, QQmlEngine::CppOwnership);
+            QQmlEngine::setObjectOwnership(shownDialog->windowHandle(), QQmlEngine::CppOwnership);
+            onOpen(ContainerMeta::QWidgetDialog, objectId, shownDialog->window());
         });
     })
     .onHide([this, objectId, dialog]() {
@@ -1374,3 +1261,226 @@ void Interactive::notifyAboutCurrentUriWillBeChanged()
 {
     m_currentUriAboutToBeChanged.notify();
 }
+
+#ifdef MUSE_MODULE_INTERACTIVE_SYNC_SUPPORTED
+IInteractive::Result Interactive::openStandardSync(const std::string& type, const std::string& contentTitle,
+                                                   const Text& text,
+                                                   const ButtonDatas& buttons, int defBtn,
+                                                   const Options& options, const std::string& dialogTitle)
+{
+    UriQuery q = makeQuery(type, contentTitle, text, buttons, defBtn, options, dialogTitle);
+    RetVal<Val> rv = openSync(q);
+
+    if (rv.ret) {
+        return makeResult(rv.val);
+    } else {
+        return IInteractive::Result((int)IInteractive::Button::Cancel);
+    }
+}
+
+IInteractive::Result Interactive::questionSync(const std::string& contentTitle, const Text& text,
+                                               const ButtonDatas& buttons, int defBtn,
+                                               const Options& options, const std::string& dialogTitle)
+{
+    return openStandardSync("QUESTION", contentTitle, text, buttons, defBtn, options, dialogTitle);
+}
+
+IInteractive::Result Interactive::infoSync(const std::string& contentTitle, const Text& text,
+                                           const ButtonDatas& buttons, int defBtn,
+                                           const Options& options, const std::string& dialogTitle)
+{
+    return openStandardSync("INFO", contentTitle, text, buttons, defBtn, options, dialogTitle);
+}
+
+IInteractive::Result Interactive::warningSync(const std::string& contentTitle, const Text& text,
+                                              const ButtonDatas& buttons, int defBtn,
+                                              const Options& options, const std::string& dialogTitle)
+{
+    return openStandardSync("WARNING", contentTitle, text, buttons, defBtn, options, dialogTitle);
+}
+
+IInteractive::Result Interactive::errorSync(const std::string& contentTitle, const Text& text,
+                                            const ButtonDatas& buttons, int defBtn,
+                                            const Options& options, const std::string& dialogTitle)
+{
+    return openStandardSync("ERROR", contentTitle, text, buttons, defBtn, options, dialogTitle);
+}
+
+io::path_t Interactive::selectOpeningFileSync(const std::string& title, const io::path_t& dir, const std::vector<std::string>& filter,
+                                              const int options)
+{
+#ifndef Q_OS_LINUX
+    const QFileDialog::Options qoptions = QFileDialog::Options::fromInt(options);
+    QString result = QFileDialog::getOpenFileName(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(
+                                                      filter), nullptr, qoptions);
+    return result;
+#else
+    UriQuery q = makeSelectFileQuery(FileDialogMode::OpenFile, title, dir, filter, options);
+
+    RetVal<Val> rv = openSync(q);
+    if (!rv.ret) {
+        return io::path_t();
+    }
+
+    return QUrl::fromUserInput(rv.val.toQString()).toLocalFile();
+#endif
+}
+
+io::paths_t Interactive::selectOpeningFilesSync(const std::string& title, const io::path_t& dir, const std::vector<std::string>& filter,
+                                                const int options)
+{
+#ifndef Q_OS_LINUX
+    const QFileDialog::Options qoptions = QFileDialog::Options::fromInt(options);
+    const QStringList result = QFileDialog::getOpenFileNames(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(
+                                                                 filter), nullptr, qoptions);
+    return allPaths(result);
+#else
+    UriQuery q = makeSelectFileQuery(FileDialogMode::OpenFiles, title, dir, filter, options);
+
+    RetVal<Val> rv = openSync(q);
+    if (!rv.ret) {
+        return io::paths_t();
+    }
+
+    ValList urls = rv.val.toList();
+
+    io::paths_t paths;
+    paths.reserve(urls.size());
+    for (const Val& url : urls) {
+        paths.emplace_back(QUrl::fromUserInput(url.toQString()).toLocalFile());
+    }
+
+    return paths;
+#endif
+}
+
+io::path_t Interactive::selectSavingFileSync(const std::string& title, const io::path_t& dir, const std::vector<std::string>& filter,
+                                             bool confirmOverwrite)
+{
+#ifndef Q_OS_LINUX
+    QFileDialog::Options options;
+    options.setFlag(QFileDialog::DontConfirmOverwrite, !confirmOverwrite);
+    QString result = QFileDialog::getSaveFileName(nullptr, QString::fromStdString(title), dir.toQString(), filterToString(
+                                                      filter), nullptr, options);
+    return result;
+#else
+
+    UriQuery q
+        = makeSelectFileQuery(FileDialogMode::SaveFile, title, dir, filter, !confirmOverwrite ? QFileDialog::DontConfirmOverwrite : 0);
+
+    RetVal<Val> rv = openSync(q);
+    if (!rv.ret) {
+        return io::path_t();
+    }
+
+    return QUrl::fromUserInput(rv.val.toQString()).toLocalFile();
+#endif
+}
+
+io::path_t Interactive::selectDirectorySync(const std::string& title, const io::path_t& dir)
+{
+#ifndef Q_OS_LINUX
+    QString result = QFileDialog::getExistingDirectory(nullptr, QString::fromStdString(title), dir.toQString());
+    return result;
+#else
+
+    UriQuery q("muse://interactive/selectdir");
+    q.set("title", title);
+    q.set("folder", QUrl::fromLocalFile(dir.toQString()).toLocalFile().toStdString());
+
+    RetVal<Val> rv = openSync(q);
+    if (!rv.ret) {
+        return io::path_t();
+    }
+
+    return QUrl::fromUserInput(rv.val.toQString()).toLocalFile();
+#endif
+}
+
+io::paths_t Interactive::selectMultipleDirectoriesSync(const std::string& title, const io::path_t& dir,
+                                                       const io::paths_t& selectedDirectories)
+{
+    UriQuery q("muse://interactive/selectmultipledirectories");
+    q.set("title", title)
+    .set("selectedDirectories", io::pathsToString(selectedDirectories))
+    .set("startDir", dir.toStdString());
+
+    RetVal<Val> result = openSync(q);
+    if (!result.ret) {
+        return selectedDirectories;
+    }
+
+    return io::pathsFromString(result.val.toString());
+}
+
+RetVal<Val> Interactive::openSync(const UriQuery& q)
+{
+    //! NOTE The promise can finish after this function has returned: a primary page
+    //! is resolved later, and QCoreApplication::exit() also quits this nested loop,
+    //! so a dialog still open at exit is rejected when it closes during teardown.
+    //! So the handlers keep the state alive, and quit the loop only while it runs.
+    struct SyncState {
+        RetVal<Val> rv;
+        QEventLoop* loop = nullptr;
+        bool finished = false;
+    };
+    auto state = std::make_shared<SyncState>();
+
+    Promise<Val>::Resolve resolve;
+    Promise<Val>::Reject reject;
+    Promise<Val> promise = async::make_promise<Val>([&resolve, &reject](auto res, auto rej) {
+        resolve = res;
+        reject = rej;
+        return Promise<Val>::Result::unchecked();
+    }, PromiseType::AsyncByBody);
+
+    promise.onResolve(this, [state](const Val& val) {
+        state->rv = RetVal<Val>::make_ok(val);
+        state->finished = true;
+        if (state->loop) {
+            state->loop->quit();
+        }
+    });
+
+    promise.onReject(this, [state](int code, const std::string& err) {
+        LOGE() << code << " " << err;
+        state->rv.ret = make_ret(code, err);
+        state->finished = true;
+        if (state->loop) {
+            state->loop->quit();
+        }
+    });
+
+    auto func = openFunc(q);
+    func(resolve, reject);
+
+    ContainerMeta openMeta = uriRegister()->meta(q.uri());
+    if (openMeta.type == ContainerMeta::PrimaryPage) {
+        LOGW() << "Primary pages should not open in synchronous mode, please fix this.";
+        return state->rv;
+    }
+
+    //! NOTE The dialog may have finished synchronously while opening (e.g. it
+    //! closed itself on load); quit() before exec() is lost, so don't enter the loop.
+    if (state->finished) {
+        return state->rv;
+    }
+
+    QEventLoop loop;
+    state->loop = &loop;
+    loop.exec();
+    state->loop = nullptr;
+
+    if (!state->finished) {
+        LOGW() << "The event loop was quit before the dialog finished, uri: " << q.toString();
+    }
+
+    return state->rv;
+}
+
+Ret Interactive::closeAllDialogsSync()
+{
+    return closeObjectsSync(openDialogs());
+}
+
+#endif // MUSE_MODULE_INTERACTIVE_SYNC_SUPPORTED

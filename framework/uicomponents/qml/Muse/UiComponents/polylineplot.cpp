@@ -217,6 +217,64 @@ void PolylinePlot::setSelectedPointsEnabled(bool v)
     update();
 }
 
+bool PolylinePlot::hasSelectedPoints() const
+{
+    return m_selectedPointsEnabled && !m_selectedPointsIndices.empty();
+}
+
+QVector<int> PolylinePlot::selectedPointsIndices() const
+{
+    QVector<int> indices;
+    if (!m_selectedPointsEnabled) {
+        return indices;
+    }
+
+    indices.reserve(static_cast<int>(m_selectedPointsIndices.size()));
+    for (const int idx : m_selectedPointsIndices) {
+        if (idx >= 0 && idx < m_points.size()) {
+            indices.push_back(idx);
+        }
+    }
+    std::sort(indices.begin(), indices.end());
+
+    return indices;
+}
+
+void PolylinePlot::setSelectedPointsIndices(const QVector<int>& indices)
+{
+    IF_ASSERT_FAILED(m_selectedPointsEnabled) {
+        return;
+    }
+
+    std::unordered_set<int> validIndices;
+    if (m_selectedPointsEnabled) {
+        for (const int idx : indices) {
+            if (idx >= 0 && idx < m_points.size()) {
+                validIndices.insert(idx);
+            }
+        }
+    }
+
+    updateSelectedPointsIndices(std::move(validIndices));
+}
+
+void PolylinePlot::clearSelectedPoints()
+{
+    updateSelectedPointsIndices({});
+}
+
+void PolylinePlot::updateSelectedPointsIndices(std::unordered_set<int> indices)
+{
+    if (m_selectedPointsIndices == indices) {
+        return;
+    }
+
+    m_selectedPointsIndices = std::move(indices);
+    emit selectedPointsChanged();
+
+    update();
+}
+
 QColor PolylinePlot::lineColor() const
 {
     return m_lineColor;
@@ -331,6 +389,20 @@ void PolylinePlot::setSnapThresholdPx(qreal v)
     emit snapThresholdPxChanged();
 }
 
+bool PolylinePlot::doubleClickDeleteEnabled() const
+{
+    return m_doubleClickDeleteEnabled;
+}
+
+void PolylinePlot::setDoubleClickDeleteEnabled(bool v)
+{
+    if (m_doubleClickDeleteEnabled == v) {
+        return;
+    }
+    m_doubleClickDeleteEnabled = v;
+    emit doubleClickDeleteEnabledChanged();
+}
+
 QVector<QPointF> PolylinePlot::points() const
 {
     return m_points;
@@ -415,6 +487,70 @@ void PolylinePlot::setColorsUnderLine(const QVector<QColor>& c)
     emit colorsUnderLineChanged();
 
     update();
+}
+
+qreal PolylinePlot::leftEdgeValue() const
+{
+    if (!m_leftEdgeValue.has_value()) {
+        return 0.0;
+    }
+    return m_leftEdgeValue.value();
+}
+
+void PolylinePlot::setLeftEdgeValue(qreal v)
+{
+    if (m_leftEdgeValue == v) {
+        return;
+    }
+
+    m_leftEdgeValue = v;
+    emit leftEdgeValueChanged();
+
+    rebuildVisiblePoints();
+}
+
+void PolylinePlot::resetLeftEdgeValue()
+{
+    if (!m_leftEdgeValue.has_value()) {
+        return;
+    }
+
+    m_leftEdgeValue.reset();
+    emit leftEdgeValueChanged();
+
+    rebuildVisiblePoints();
+}
+
+qreal PolylinePlot::rightEdgeValue() const
+{
+    if (!m_rightEdgeValue.has_value()) {
+        return 0.0;
+    }
+    return m_rightEdgeValue.value();
+}
+
+void PolylinePlot::setRightEdgeValue(qreal v)
+{
+    if (m_rightEdgeValue == v) {
+        return;
+    }
+
+    m_rightEdgeValue = v;
+    emit rightEdgeValueChanged();
+
+    rebuildVisiblePoints();
+}
+
+void PolylinePlot::resetRightEdgeValue()
+{
+    if (!m_rightEdgeValue.has_value()) {
+        return;
+    }
+
+    m_rightEdgeValue.reset();
+    emit rightEdgeValueChanged();
+
+    rebuildVisiblePoints();
 }
 
 qreal PolylinePlot::defaultValue() const
@@ -706,10 +842,7 @@ void PolylinePlot::updateActivePoint()
     // m_pressedPointIndex must stay at the original model index (so consumed neighbors can be restored), but selection indices
     // need to shift when other indices are deleted...
     if (m_selectedPointsEnabled && draggedDisplayDomainIdx >= 0) {
-        if (m_selectedPointsIndices.size() != 1 || !muse::contains(m_selectedPointsIndices, draggedDisplayDomainIdx)) {
-            m_selectedPointsIndices.clear();
-            m_selectedPointsIndices.insert(draggedDisplayDomainIdx);
-        }
+        updateSelectedPointsIndices({ draggedDisplayDomainIdx });
     }
 
     const int activeDomainIdx = (draggedDisplayDomainIdx >= 0)
@@ -836,8 +969,11 @@ void PolylinePlot::rebuildVisiblePoints()
 
     if (m_points.isEmpty()) {
         updateBaselineFromDefaultValue();
-        update();
-        return;
+        // with no points the line is flat on the baseline, unless there are edge values to draw it between
+        if (!m_leftEdgeValue && !m_rightEdgeValue) {
+            update();
+            return;
+        }
     }
 
     struct P {
@@ -871,8 +1007,20 @@ void PolylinePlot::rebuildVisiblePoints()
     // Synthetic boundary points must be interpolated in rendered Y-space.
     // Interpolating in domain Y breaks continuity for split mappings
     // (e.g. segments crossing 0 dB split value).
-    const double yAt0N = valueAtX(sortedPointsN, m_xFrom);
-    const double yAt1N = valueAtX(sortedPointsN, m_xTo);
+
+    // An edge value overrides the value "natural" edge value (if set)...
+    auto edgeYN = [&](const std::optional<qreal>& edgeValue, const std::optional<qreal>& otherEdgeValue, double x) {
+        if (edgeValue.has_value()) {
+            return normY(edgeValue.value());
+        }
+        if (sortedPointsN.isEmpty()) {
+            return normY(otherEdgeValue.value());
+        }
+        return valueAtX(sortedPointsN, x);
+    };
+
+    const double yAt0N = edgeYN(m_leftEdgeValue, m_rightEdgeValue, m_xFrom);
+    const double yAt1N = edgeYN(m_rightEdgeValue, m_leftEdgeValue, m_xTo);
 
     // NOTE: synthetic boundary points are added just outside the visible range
     // so the polyline draws correctly: they allow horizontal segments
@@ -1295,13 +1443,15 @@ void PolylinePlot::mousePressEvent(QMouseEvent* e)
         return;
     }
 
-    if (!m_selectedPointsIndices.empty()) {
-        m_selectedPointsIndices.clear();
-    }
-
     const int pointIndex = pointIndexAtPx(e->position());
     const bool onPoint = pointIndex >= 0;
     const bool onLine  = isNearLinePx(e->position());
+
+    if (onPoint && m_selectedPointsEnabled && pointIndex < m_points.size()) {
+        updateSelectedPointsIndices({ pointIndex });
+    } else {
+        clearSelectedPoints();
+    }
 
     // NOTE: allow clicks on the points and lines only
     if (!onPoint && !onLine) {
@@ -1321,9 +1471,6 @@ void PolylinePlot::mousePressEvent(QMouseEvent* e)
         m_pressedOnPoint = true;
         m_pressedPointIndex = pointIndex;
         if (m_pressedPointIndex >= 0 && m_pressedPointIndex < m_points.size()) {
-            if (m_selectedPointsEnabled) {
-                m_selectedPointsIndices.insert(m_pressedPointIndex);
-            }
             m_draggedPointDomain = m_points[m_pressedPointIndex];
             m_hasDraggedPointDomain = true;
         }
@@ -1363,6 +1510,10 @@ void PolylinePlot::mouseMoveEvent(QMouseEvent* e)
     const QPointF pos = e->position();
     if (!m_movedSincePress && (pos - m_pressPx).manhattanLength() > MOVE_THRESHOLD) {
         m_movedSincePress = true;
+    }
+
+    if (!m_movedSincePress) {
+        return;
     }
 
     // drag point (2+ points only)
@@ -1423,7 +1574,7 @@ void PolylinePlot::mouseReleaseEvent(QMouseEvent* e)
 
 void PolylinePlot::mouseDoubleClickEvent(QMouseEvent* e)
 {
-    if (e->button() != Qt::LeftButton) {
+    if (!m_doubleClickDeleteEnabled || e->button() != Qt::LeftButton) {
         e->ignore();
         return;
     }

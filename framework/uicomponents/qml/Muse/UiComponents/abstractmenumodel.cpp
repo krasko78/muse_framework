@@ -345,6 +345,29 @@ MenuItem* AbstractMenuModel::makeSeparator()
     return item;
 }
 
+MenuItemList AbstractMenuModel::makeItems(const MenuCommandList& commands)
+{
+    MenuItemList list;
+    for (const auto& command : commands) {
+        if (MenuItem* item = makeMenuItem(command)) {
+            list.append(item);
+        }
+    }
+    return list;
+}
+
+MenuItemList AbstractMenuModel::makeItems(const MenuCommandGroups& commandGroups)
+{
+    MenuItemList list;
+    for (auto it = commandGroups.begin(); it != commandGroups.end(); it++) {
+        list.append(makeItems(*it));
+        if (std::next(it) != commandGroups.end()) {
+            list.append(makeSeparator());
+        }
+    }
+    return list;
+}
+
 void AbstractMenuModel::subscribeOnChanges()
 {
     if (m_subscribedOnChanges) {
@@ -361,15 +384,9 @@ void AbstractMenuModel::subscribeOnChanges()
     });
 #endif
 
-#ifdef MUSE_MODULE_SHORTCUTS_V2
     commandShortcutsRegister()->shortcutsChanged().onNotify(this, [this]() {
         updateShortcutsAll();
     });
-#else
-    shortcutsRegister()->shortcutsChanged().onNotify(this, [this]() {
-        updateShortcutsAll();
-    });
-#endif
 
     m_subscribedOnChanges = true;
 }
@@ -561,13 +578,7 @@ void AbstractMenuModel::updateShortcutsAll()
 
 void AbstractMenuModel::updateShortcuts(MenuItem* item)
 {
-    std::vector<std::string> shortcuts;
-
-#ifdef MUSE_MODULE_SHORTCUTS_V2
-    shortcuts = commandShortcutsRegister()->shortcut(item->command()).sequences;
-#else
-    shortcuts = shortcutsRegister()->shortcut(item->actionCode()).sequences;
-#endif
+    std::vector<std::string> shortcuts = commandShortcutsRegister()->shortcut(item->command()).sequences;
     item->setShortcuts(shortcuts);
 
     for (MenuItem* subItem : item->subitems()) {

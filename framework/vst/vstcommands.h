@@ -22,11 +22,50 @@
 
 #pragma once
 
-#include "rcommand/commandtypes.h"
+#include "rcommand/typedcommand.h"
 
 namespace muse::vst {
-inline static const muse::rcommand::Command VST_USE_OLDVIEW_COMMAND("command://vst/use-oldview");
-inline static const muse::rcommand::Command VST_USE_NEWVIEW_COMMAND("command://vst/use-newview");
-inline static const muse::rcommand::Command VST_OPEN_FX_EDITOR_COMMAND("command://vst/open-fx-editor");
-inline static const muse::rcommand::Command VST_OPEN_INSTRUMENT_EDITOR_COMMAND("command://vst/open-instrument-editor");
+using muse::MnemonicString;
+using muse::TranslatableString;
+using muse::rcommand::Command;
+using muse::rcommand::FieldsScheme;
+using muse::rcommand::Field;
+using muse::rcommand::Presence;
+using muse::rcommand::Availability;
+
+struct OpenFxEditorCommand {
+    cprop_decl id = Command("command://vst/open-fx-editor");
+    cprop_decl title = MnemonicString("vst", "Open FX editor");
+    cprop_decl description = TranslatableString("vst", "Open FX editor");
+    cprop_decl availabilities = Availability::Internal;
+
+    std::string resourceId;
+    int trackId = -1;
+    int chainOrder = 0;
+    std::string operation = "open";
+
+    cprop_decl input = FieldsScheme {
+        Field{ "resourceId", &OpenFxEditorCommand::resourceId, "VST FX resource ID" },
+        Field{ "trackId", &OpenFxEditorCommand::trackId, "Track ID (optional)", Presence::Optional },
+        Field{ "chainOrder", &OpenFxEditorCommand::chainOrder, "FX chain order (optional)", Presence::Optional },
+        Field{ "operation", &OpenFxEditorCommand::operation, "Editor operation: open or close (optional)", Presence::Optional },
+    };
+};
+
+struct OpenInstrumentEditorCommand {
+    cprop_decl id = Command("command://vst/open-instrument-editor");
+    cprop_decl title = MnemonicString("vst", "Open instrument editor");
+    cprop_decl description = TranslatableString("vst", "Open instrument editor");
+    cprop_decl availabilities = Availability::Internal;
+
+    std::string resourceId;
+    int trackId = -1;
+    std::string operation = "open";
+
+    cprop_decl input = FieldsScheme {
+        Field{ "resourceId", &OpenInstrumentEditorCommand::resourceId, "VST instrument resource ID" },
+        Field{ "trackId", &OpenInstrumentEditorCommand::trackId, "Track ID (optional)", Presence::Optional },
+        Field{ "operation", &OpenInstrumentEditorCommand::operation, "Editor operation: open or close (optional)", Presence::Optional },
+    };
+};
 }
