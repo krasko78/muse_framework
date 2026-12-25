@@ -70,3 +70,10 @@ if(CC_IS_MSVC)
     # suppress C4651 warnings: Precompiled header was compiled with symbol D but D is not defined for current compile
     add_compile_options(/wd4651)
 endif()
+
+
+# These test targets exceed the Windows path-length limit in MSVC builds.
+if(WIN32)
+    set(MUE_BUILD_INSTRUMENTSSCENE_TESTS OFF CACHE BOOL "Build instruments scene tests" FORCE)
+    set(MUE_BUILD_NOTATIONSCENE_TESTS OFF CACHE BOOL "Build notation scene tests" FORCE)
+endif()
