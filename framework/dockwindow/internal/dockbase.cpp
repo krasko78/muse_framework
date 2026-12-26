@@ -500,11 +500,13 @@ void DockBase::open()
         return;
     }
 
-    // If the widget is in the frame (was not closed), just ask the frame to make the widget's tab active.
-    // Otherwise show the widget. This will add it back into the frame or float it. It will also make it active.
-    if (m_dockWidget->frame() && m_dockWidget->frame()->containsDockWidget(m_dockWidget)) { // krasko
-        m_dockWidget->frame()->setCurrentDockWidget(m_dockWidget);
-    } else {
+    // If the widget is in the group (was not closed), just ask the group to make the widget's tab active.
+    // Otherwise show the widget. This will add it back into the group or float it and make it active.
+    KDDockWidgets::Core::Group* group = groupForDockWidget(m_dockWidget);
+    if (group && group->containsDockWidget(m_dockWidget)) { // krasko start
+        group->setCurrentDockWidget(m_dockWidget);
+    }
+    else { // krasko end
         setVisible(true);
         m_dockWidget->open();
     }
